@@ -228,32 +228,116 @@ def get_balance():
             db.close()
 @transaction_bp.route('/categories', methods=['GET'])
 def get_categories():
-    # Lấy tham số 'type' từ URL query (ví dụ: /categories?type=income)
-    category_type = request.args.get('type') 
-    
-    if category_type not in ['income', 'expense']:
-        return jsonify({"message": "Thiếu hoặc sai tham số 'type'."}), 400
+    # Hỗ trợ: /categories hoặc /categories?type=income
+    category_type = request.args.get('type')
 
     db = None
     try:
         db = get_db_connection()
         cursor = db.cursor(dictionary=True)
-        
-        # 1. Truy vấn các danh mục theo loại
-        sql = "SELECT category_id, name FROM categories WHERE type = %s"
-        cursor.execute(sql, (category_type,))
-        
-        categories = cursor.fetchall()
 
-        # 2. Trả về danh sách danh mục
+        if category_type:
+            if category_type not in ['income', 'expense']:
+                return jsonify({"message": "Tham số 'type' không hợp lệ."}), 400
+            sql = "SELECT category_id, name, type FROM categories WHERE type = %s"
+            cursor.execute(sql, (category_type,))
+        else:
+            sql = "SELECT category_id, name, type FROM categories"
+            cursor.execute(sql)
+
+        categories = cursor.fetchall()
         return jsonify({
             "message": "Lấy danh mục thành công.",
             "categories": categories
         }), 200
-        
+
     except mysql.connector.Error as err:
         print(f"Lỗi MySQL khi lấy danh mục: {err}")
         return jsonify({"message": "Lỗi server khi xử lý danh mục."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/categories', methods=['POST'])
+def create_category():
+    data = request.json or {}
+    name = data.get('name')
+    ctype = data.get('type')
+    if not name or ctype not in ['income', 'expense']:
+        return jsonify({"message": "Thiếu tên hoặc type không hợp lệ."}), 400
+
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        sql = "INSERT INTO categories (name, type) VALUES (%s, %s)"
+        cursor.execute(sql, (name, ctype))
+        db.commit()
+        return jsonify({"message": "Tạo danh mục thành công.", "category_id": cursor.lastrowid}), 201
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi tạo danh mục: {err}")
+        return jsonify({"message": "Lỗi server khi tạo danh mục."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/categories/<int:cat_id>', methods=['PUT'])
+def update_category(cat_id):
+    data = request.json or {}
+    name = data.get('name')
+    ctype = data.get('type')
+    if not name and not ctype:
+        return jsonify({"message": "Không có trường hợp lệ để cập nhật."}), 400
+    updates = []
+    params = []
+    if name:
+        updates.append('name = %s')
+        params.append(name)
+    if ctype:
+        if ctype not in ['income', 'expense']:
+            return jsonify({"message": "Type không hợp lệ."}), 400
+        updates.append('type = %s')
+        params.append(ctype)
+    params.append(cat_id)
+
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        sql = f"UPDATE categories SET {', '.join(updates)} WHERE category_id = %s"
+        cursor.execute(sql, tuple(params))
+        db.commit()
+        if cursor.rowcount == 0:
+            return jsonify({"message": "Danh mục không tồn tại."}), 404
+        return jsonify({"message": "Cập nhật danh mục thành công."}), 200
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi cập nhật danh mục: {err}")
+        return jsonify({"message": "Lỗi server khi cập nhật danh mục."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/categories/<int:cat_id>', methods=['DELETE'])
+def delete_category(cat_id):
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        # Optionally, ensure no transactions reference this category
+        cursor.execute("DELETE FROM categories WHERE category_id = %s", (cat_id,))
+        db.commit()
+        if cursor.rowcount == 0:
+            return jsonify({"message": "Danh mục không tồn tại."}), 404
+        return jsonify({"message": "Xóa danh mục thành công."}), 200
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi xóa danh mục: {err}")
+        return jsonify({"message": "Lỗi server khi xóa danh mục."}), 500
     finally:
         if db and db.is_connected():
             cursor.close()

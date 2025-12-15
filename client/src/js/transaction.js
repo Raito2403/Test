@@ -131,6 +131,12 @@ async function loadCategories(type) {
                 showMessage(`Ghi nhận ${currentType} thành công!`, 'success');
                 form.reset();
                 dateInput.valueAsDate = new Date(); // Reset ngày về ngày hiện tại
+                // Cập nhật giao diện: tổng số dư và notifications
+                try {
+                    await updateUIAfterChange(user_id);
+                } catch (uiErr) {
+                    console.error('Lỗi khi cập nhật UI sau khi tạo giao dịch:', uiErr);
+                }
             } else {
                 showMessage("Lỗi Server: " + result.message, 'error');
             }
@@ -160,6 +166,13 @@ async function loadTransactionsForUser(user_id) {
         console.error('Lỗi kết nối khi tải giao dịch:', err);
         return null;
     }
+}
+
+// update badge count helper
+function updateNotificationBadge(count) {
+    const b = document.getElementById('notifBadge');
+    if (!b) return;
+    b.textContent = String(Number(count) || 0);
 }
 
 async function getBalanceForUser(user_id) {
@@ -212,8 +225,134 @@ async function updateTransactionById(tx_id, payload) {
     }
 }
 
+// --- UI update helpers ---
+function formatCurrency(amount) {
+    try {
+        const abs = Math.abs(Number(amount) || 0);
+        return new Intl.NumberFormat('vi-VN').format(abs) + 'đ';
+    } catch (e) {
+        return (amount || 0) + 'đ';
+    }
+}
+
+function updateBalanceDisplay(balanceValue) {
+    const el = document.getElementById('totalBalance');
+    if (!el) return;
+    const num = Number(balanceValue) || 0;
+    const sign = num >= 0 ? '+' : '-';
+    el.textContent = `${sign}${formatCurrency(num)}`;
+}
+
+function updateNotificationList(transactions) {
+    const listEl = document.getElementById('notificationList');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'Không có thông báo';
+        listEl.appendChild(li);
+        return;
+    }
+
+    const latest = transactions.slice(0, 5);
+    latest.forEach(tx => {
+        const li = document.createElement('li');
+        li.className = 'notification-item';
+        li.dataset.txId = tx.transaction_id || tx.id || '';
+
+        // left: icon/label for income vs expense
+        const typeSpan = document.createElement('span');
+        typeSpan.className = 'tx-type';
+        if (tx.type === 'income') {
+            typeSpan.textContent = 'Thu+';
+            typeSpan.classList.add('tx-income');
+        } else {
+            typeSpan.textContent = 'Chi-';
+            typeSpan.classList.add('tx-expense');
+        }
+
+        // description and date
+        const descSpan = document.createElement('span');
+        descSpan.className = 'tx-desc';
+        const desc = tx.description || tx.category_name || tx.category || 'Giao dịch';
+        const date = tx.transaction_date ? ` (${tx.transaction_date})` : '';
+        descSpan.textContent = `${desc}${date}`;
+
+        // amount
+        const amountSpan = document.createElement('span');
+        amountSpan.className = 'tx-amount';
+        const amount = Number(tx.amount) || 0;
+        const sign = (tx.type === 'income' || amount >= 0) ? '+' : '-';
+        amountSpan.textContent = `${sign}${formatCurrency(amount)}`;
+
+        // delete button
+        const delBtn = document.createElement('button');
+        delBtn.className = 'tx-delete-btn';
+        delBtn.type = 'button';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = li.dataset.txId;
+            if (!id) return;
+            const ok = confirm('Xác nhận xóa giao dịch?');
+            if (!ok) return;
+            try {
+                const okDel = await deleteTransactionById(id);
+                if (okDel) {
+                    // refresh UI after deletion
+                    const uid = localStorage.getItem('user_id');
+                    if (uid) await updateUIAfterChange(uid);
+                } else {
+                    alert('Xóa thất bại');
+                }
+            } catch (err) {
+                console.error('Lỗi khi xóa giao dịch:', err);
+                alert('Lỗi khi xóa giao dịch');
+            }
+        });
+
+        // layout
+        li.appendChild(typeSpan);
+        li.appendChild(descSpan);
+        li.appendChild(amountSpan);
+        li.appendChild(delBtn);
+        listEl.appendChild(li);
+    });
+}
+
+async function updateUIAfterChange(user_id) {
+    if (!user_id) return;
+    const bal = await getBalanceForUser(user_id);
+    if (bal && typeof bal.balance !== 'undefined') {
+        updateBalanceDisplay(bal.balance);
+    }
+    const txs = await loadTransactionsForUser(user_id);
+    if (txs) {
+        updateNotificationList(txs);
+        updateNotificationBadge(txs.length);
+    }
+}
+
+// Category manager removed (user uses default categories only)
+
+
 // Gắn lên global để UI hiện có có thể gọi: e.g., window.loadTransactionsForUser(user_id)
 window.loadTransactionsForUser = loadTransactionsForUser;
 window.getBalanceForUser = getBalanceForUser;
 window.deleteTransactionById = deleteTransactionById;
 window.updateTransactionById = updateTransactionById;
+window.updateBalanceDisplay = updateBalanceDisplay;
+window.updateNotificationList = updateNotificationList;
+window.updateUIAfterChange = updateUIAfterChange;
+
+// On page load, try to populate balance and notifications for logged user
+document.addEventListener('DOMContentLoaded', async () => {
+    const uid = localStorage.getItem('user_id');
+    if (uid) {
+        try {
+            await updateUIAfterChange(uid);
+        } catch (err) {
+            console.error('Lỗi khi khởi tạo UI:', err);
+        }
+    }
+});

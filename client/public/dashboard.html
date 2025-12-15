@@ -17,9 +17,10 @@
             </header>
 
             <section class="notifications-section">
-                <h3>Notifications <span class="badge">A 5</span></h3>
+                <h3>Notifications <span id="notifBadge" class="badge">0</span></h3>
                 <ul id="notificationList" class="notification-list">
                 </ul>
+                <!-- Category manager moved to settings panel (gear) -->
             </section>
 
             <div class="search-calendar-block">
@@ -75,8 +76,9 @@
                 </form>
             </div>
             
-            <i class="fas fa-cog settings-icon"></i>
+            <i class="fas fa-cog settings-icon" title="Settings"></i>
             <i class="fas fa-user-circle profile-icon"></i>
+            <!-- settings panel removed: using default categories only -->
         </main>
     </div>
 

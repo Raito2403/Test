@@ -1,7 +1,7 @@
 from flask import Flask
-from .database.init_db import init_database
-from .api.auth_routes import auth_bp
-from .api.transaction_routes import transaction_bp
+from database.init_db import init_database
+from api.auth_routes import auth_bp
+from api.transaction_routes import transaction_bp
 from flask_cors import CORS # Cần cài đặt: pip install flask-cors
 import os 
 from dotenv import load_dotenv 
