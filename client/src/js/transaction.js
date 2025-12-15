@@ -143,3 +143,77 @@ async function loadCategories(type) {
     // Khởi tạo trạng thái tab ban đầu
     switchTab('expense'); 
 });
+
+// --- Public helper functions (không thay đổi giao diện) ---
+// Các hàm này có thể được gọi từ UI hiện có hoặc console để thực thi chức năng
+async function loadTransactionsForUser(user_id) {
+    try {
+        const resp = await fetch(`${API_BASE_URL}/transactions?user_id=${user_id}`);
+        if (!resp.ok) {
+            const r = await resp.json();
+            console.error('Lỗi khi tải giao dịch:', r.message);
+            return null;
+        }
+        const data = await resp.json();
+        return data.transactions;
+    } catch (err) {
+        console.error('Lỗi kết nối khi tải giao dịch:', err);
+        return null;
+    }
+}
+
+async function getBalanceForUser(user_id) {
+    try {
+        const resp = await fetch(`${API_BASE_URL}/balance?user_id=${user_id}`);
+        if (!resp.ok) {
+            const r = await resp.json();
+            console.error('Lỗi khi lấy balance:', r.message);
+            return null;
+        }
+        const data = await resp.json();
+        return { balance: data.balance, income: data.income, expense: data.expense };
+    } catch (err) {
+        console.error('Lỗi kết nối khi lấy balance:', err);
+        return null;
+    }
+}
+
+async function deleteTransactionById(tx_id) {
+    try {
+        const resp = await fetch(`${API_BASE_URL}/transactions/${tx_id}`, { method: 'DELETE' });
+        const data = await resp.json();
+        if (!resp.ok) {
+            console.error('Xóa thất bại:', data.message);
+            return false;
+        }
+        return true;
+    } catch (err) {
+        console.error('Lỗi khi xóa giao dịch:', err);
+        return false;
+    }
+}
+
+async function updateTransactionById(tx_id, payload) {
+    try {
+        const resp = await fetch(`${API_BASE_URL}/transactions/${tx_id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            console.error('Cập nhật thất bại:', data.message);
+            return false;
+        }
+        return true;
+    } catch (err) {
+        console.error('Lỗi khi cập nhật giao dịch:', err);
+        return false;
+    }
+}
+
+// Gắn lên global để UI hiện có có thể gọi: e.g., window.loadTransactionsForUser(user_id)
+window.loadTransactionsForUser = loadTransactionsForUser;
+window.getBalanceForUser = getBalanceForUser;
+window.deleteTransactionById = deleteTransactionById;
+window.updateTransactionById = updateTransactionById;

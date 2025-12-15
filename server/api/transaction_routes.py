@@ -69,8 +69,163 @@ def add_transaction():
             db.close()
             
     
-# Thêm các route khác (GET, PUT, DELETE) sau khi hoàn thành POST
-# ...
+@transaction_bp.route('/transactions', methods=['GET'])
+def get_transactions():
+    # Hỗ trợ query param: user_id (bắt buộc)
+    user_id = request.args.get('user_id')
+    if not user_id:
+        return jsonify({"message": "Thiếu tham số 'user_id'."}), 400
+
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor(dictionary=True)
+
+        sql = '''
+        SELECT t.transaction_id, t.user_id, t.transaction_date, t.type, t.amount, t.description,
+               t.category_id, c.name AS category_name
+        FROM transactions t
+        LEFT JOIN categories c ON t.category_id = c.category_id
+        WHERE t.user_id = %s
+        ORDER BY t.transaction_date DESC, t.transaction_id DESC
+        '''
+        cursor.execute(sql, (user_id,))
+        rows = cursor.fetchall()
+
+        return jsonify({"message": "Lấy giao dịch thành công.", "transactions": rows}), 200
+
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi lấy giao dịch: {err}")
+        return jsonify({"message": "Lỗi server khi lấy giao dịch."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/transactions/<int:tx_id>', methods=['GET'])
+def get_transaction(tx_id):
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor(dictionary=True)
+        sql = '''
+        SELECT t.transaction_id, t.user_id, t.transaction_date, t.type, t.amount, t.description,
+               t.category_id, c.name AS category_name
+        FROM transactions t
+        LEFT JOIN categories c ON t.category_id = c.category_id
+        WHERE t.transaction_id = %s
+        '''
+        cursor.execute(sql, (tx_id,))
+        row = cursor.fetchone()
+        if not row:
+            return jsonify({"message": "Giao dịch không tồn tại."}), 404
+        return jsonify({"message": "OK", "transaction": row}), 200
+
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi lấy giao dịch: {err}")
+        return jsonify({"message": "Lỗi server khi lấy giao dịch."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/transactions/<int:tx_id>', methods=['PUT'])
+def update_transaction(tx_id):
+    data = request.json
+    # Chỉ cho phép cập nhật một số trường cơ bản
+    allowed = ['amount', 'description', 'transaction_date', 'category_id', 'type']
+    fields = {k: data[k] for k in allowed if k in data}
+
+    if not fields:
+        return jsonify({"message": "Không có trường hợp lệ để cập nhật."}), 400
+
+    set_clause = ', '.join([f"{k} = %s" for k in fields.keys()])
+    params = list(fields.values())
+    params.append(tx_id)
+
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        sql = f"UPDATE transactions SET {set_clause} WHERE transaction_id = %s"
+        cursor.execute(sql, params)
+        db.commit()
+
+        if cursor.rowcount == 0:
+            return jsonify({"message": "Giao dịch không tồn tại."}), 404
+
+        return jsonify({"message": "Cập nhật giao dịch thành công."}), 200
+
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi cập nhật giao dịch: {err}")
+        return jsonify({"message": "Lỗi server khi cập nhật giao dịch."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/transactions/<int:tx_id>', methods=['DELETE'])
+def delete_transaction(tx_id):
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        sql = "DELETE FROM transactions WHERE transaction_id = %s"
+        cursor.execute(sql, (tx_id,))
+        db.commit()
+
+        if cursor.rowcount == 0:
+            return jsonify({"message": "Giao dịch không tồn tại."}), 404
+
+        return jsonify({"message": "Xóa giao dịch thành công."}), 200
+
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi xóa giao dịch: {err}")
+        return jsonify({"message": "Lỗi server khi xóa giao dịch."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
+
+
+@transaction_bp.route('/balance', methods=['GET'])
+def get_balance():
+    # Trả về tổng tiền: thu nhập - chi tiêu cho user
+    user_id = request.args.get('user_id')
+    if not user_id:
+        return jsonify({"message": "Thiếu tham số 'user_id'."}), 400
+
+    db = None
+    try:
+        db = get_db_connection()
+        cursor = db.cursor()
+        sql = "SELECT type, SUM(amount) FROM transactions WHERE user_id = %s GROUP BY type"
+        cursor.execute(sql, (user_id,))
+        rows = cursor.fetchall()
+
+        total_income = 0.0
+        total_expense = 0.0
+        for r in rows:
+            ttype = r[0]
+            s = r[1] if r[1] is not None else 0
+            if ttype == 'income':
+                total_income = float(s)
+            elif ttype == 'expense':
+                total_expense = float(s)
+
+        balance = total_income - total_expense
+        return jsonify({"message": "OK", "balance": balance, "income": total_income, "expense": total_expense}), 200
+
+    except mysql.connector.Error as err:
+        print(f"Lỗi MySQL khi lấy balance: {err}")
+        return jsonify({"message": "Lỗi server khi tính balance."}), 500
+    finally:
+        if db and db.is_connected():
+            cursor.close()
+            db.close()
 @transaction_bp.route('/categories', methods=['GET'])
 def get_categories():
     # Lấy tham số 'type' từ URL query (ví dụ: /categories?type=income)
